@@ -1,15 +1,12 @@
 README.md
 pyproject.toml
 deployer/__init__.py
-deployer/checkout.py
-deployer/commands.py
 deployer/config.py
 deployer/extensions.py
 deployer/forms.py
 deployer/helpers.py
 deployer/logging.py
 deployer/models.py
-deployer/pricing.py
 deployer/tasks.py
 migrations/env.py
 mittab_deploy.egg-info/PKG-INFO
@@ -17,11 +14,3 @@ mittab_deploy.egg-info/SOURCES.txt
 mittab_deploy.egg-info/dependency_links.txt
 mittab_deploy.egg-info/requires.txt
 mittab_deploy.egg-info/top_level.txt
-tests/test_ci_watch.py
-tests/test_digital_ocean.py
-tests/test_mysql_integration.py
-tests/test_public.py
-tests/test_redeploy_active.py
-tests/test_shared_checkout.py
-tests/test_shared_deployment.py
-tests/test_shared_mysql.py
