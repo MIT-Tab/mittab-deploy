@@ -176,3 +176,13 @@ uv run --env-file .env flask delete-digitalocean-resource --type app <app-name>
 See [shared MySQL rollout, pricing and verification](docs/shared-mysql.md) before
 setting `SHARED_MYSQL_ENABLED=true`. Existing tournament deployments retain their
 current database ownership and pricing. The default remains dedicated hosting.
+
+## Post-quantum transport
+
+The deployer images use OpenSSL 3.5 or newer, which offers hybrid
+X25519MLKEM768 by default for TLS 1.3 in clients using the runtime's OpenSSL.
+Verify negotiation on App Platform ingress for the deployer and a test
+tournament. Check the provisioning API, Stripe and shared MySQL from their
+actual clients. Managed services and clients with bundled TLS libraries can
+negotiate independently of Python's OpenSSL version. See the
+[APDA rollout and verification procedure](https://github.com/APDA-Tech-Committee/.github/blob/main/security/post-quantum-migration.md).
