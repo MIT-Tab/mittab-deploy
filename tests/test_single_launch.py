@@ -2,6 +2,8 @@
 
 from datetime import date, datetime, timedelta
 import json
+import os
+import time
 from unittest.mock import patch
 
 from click.testing import CliRunner
@@ -266,6 +268,27 @@ class SingleLaunchTest(LaunchTestCase):
         self.assertEqual(self.cloud.deleted, [])
         # The daily cleanup deletes by name, so this booking must not reach it.
         self.assertFalse(self.reload().active)
+
+    def test_age_of_a_site_does_not_depend_on_the_time_zone(self):
+        self.addCleanup(time.tzset)
+        now = datetime.utcnow()
+        for zone, created_at, ours in (
+            ("America/New_York", now - timedelta(hours=1), False),
+            ("Asia/Tokyo", now + timedelta(seconds=2), True),
+        ):
+            with self.subTest(zone=zone), patch.dict(os.environ, TZ=zone):
+                time.tzset()
+                self.app.active = False
+                self.app = self.booking("fall-open")
+                self.cloud.databases, self.cloud.apps = {}, {}
+                self.cloud.add_database("mittab-db-fall-open", created_at=created_at)
+                if ours:
+                    self.deliver()
+                    self.assert_launched_once()
+                else:
+                    with self.assertRaises(Exception):
+                        self.deliver()
+                self.assertEqual(self.cloud.deleted, [])
 
     def test_booking_never_takes_over_a_site_of_another_active_booking(self):
         self.booking("fall-open", status="Deployed")

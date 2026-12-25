@@ -2,7 +2,7 @@ import time
 import logging
 import os
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from celery.schedules import crontab
 from tenacity import retry, stop_after_attempt, wait_fixed
@@ -133,7 +133,8 @@ def unfinished_launch(app):
     database = digital_ocean.find_database(app.name)
     others = App.query.filter(
         App.name == app.name, App.id != app.id, App.active.is_(True)).count()
-    booked = app.created_at.strftime('%Y-%m-%dT%H:%M:%S')
+    # We store local time, DigitalOcean reports UTC.
+    booked = app.created_at.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S')
     if others or any(item and item['created_at'] < booked for item in (server, database)):
         # Inactive, or the daily cleanup would delete the other site by its name.
         app.active = False
