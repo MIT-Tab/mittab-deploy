@@ -358,6 +358,31 @@ class SingleLaunchTest(LaunchTestCase):
                 # The other run still has its lease.
                 self.assertIsNotNone(self.reload().provisioning_until)
 
+    def test_run_that_was_overtaken_leaves_the_finished_site_alone(self):
+        # This run stalled for longer than its lease. Another one then finished the
+        # launch and gave its own lease back, so nothing holds the booking any more.
+        def finished_by_another_run():
+            App.query.filter_by(id=self.app.id).update(
+                {"status": "Deployed", "provisioning_until": None})
+            db.session.commit()
+
+        for fails in (False, True):
+            with self.subTest(fails=fails):
+                self.app.active = False
+                self.app = self.booking("fall-open")
+                self.cloud.databases, self.cloud.apps = {}, {}
+                self.cloud.deleted = []
+                self.cloud.on_wait = finished_by_another_run
+                if fails:
+                    self.cloud.fail = lambda method, path: (
+                        500 if (method, path[:5]) == ("GET", "apps/")
+                        and not finished_by_another_run() else None
+                    )
+                self.deliver()
+                self.assertEqual(self.cloud.deleted, [])
+                self.assertEqual(self.reload().status, "Deployed")
+                self.confirmation.assert_not_called()
+
     def test_late_delivery_does_not_bring_back_a_deleted_site(self):
         self.app.active, self.app.status = False, "Deleted"
         db.session.commit()

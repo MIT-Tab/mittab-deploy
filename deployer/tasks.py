@@ -69,7 +69,7 @@ def deploy_app(app, password):
         return deploy_shared_app(app, password)
     # The first attempt takes the lease. It stays with this run until the end, so
     # a repeated delivery cannot step in between two attempts either.
-    if not app.hold(LAUNCH_LEASE_MINUTES, App.status.notin_(LAUNCHED)):
+    if not hold_launch(app):
         return False
 
     created_database = created_server = False
@@ -97,7 +97,7 @@ def deploy_app(app, password):
         next_step(app, 'Deployed', temporary_url=temporary_url)
     except Exception as e:
         logger.error(f"Error deploying {app.name}: {e}", exc_info=True)
-        if not app.hold(LAUNCH_LEASE_MINUTES):
+        if not hold_launch(app):
             return False
         app.set_status('An error occurred. Retrying up to 5 times')
         # Remove only what this attempt created. The next one picks up the rest.
@@ -110,9 +110,14 @@ def deploy_app(app, password):
         raise e
 
 
+def hold_launch(app):
+    """Take or renew the lease, unless another run has it or finished the launch."""
+    return app.hold(LAUNCH_LEASE_MINUTES, App.status.notin_(LAUNCHED))
+
+
 def next_step(app, status, **fields):
     """Record a step and renew the lease, or stop a run that has lost its lease."""
-    if not app.hold(LAUNCH_LEASE_MINUTES):
+    if not hold_launch(app):
         raise AppBusyError(f"Another run is launching {app.name}")
     for name, value in fields.items():
         setattr(app, name, value)
