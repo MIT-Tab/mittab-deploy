@@ -39,6 +39,35 @@ class BuildAppSpecTest(unittest.TestCase):
     def envs_by_key(self, spec):
         return {env["key"]: env for env in spec["envs"]}
 
+    def web_envs(self, spec):
+        return {env["key"]: env for env in spec["services"][0]["envs"]}
+
+    def test_sets_rust_runtime_settings_for_every_tournament(self):
+        with patch.dict(os.environ, {"NU_TAB_DOMAIN": "tabs.example.test"}):
+            spec = self.build_spec(repo_slug="example/mit-tab")
+            other = self.build_spec(repo_slug="example/mit-tab")
+
+        web = spec["services"][0]
+        envs = self.web_envs(spec)
+        self.assertEqual(web["health_check"], {"http_path": "/healthz"})
+        self.assertEqual(
+            envs["MITTAB_PUBLIC_URL"]["value"], "https://test-tournament.tabs.example.test"
+        )
+        self.assertEqual(envs["MYSQL_CA_CERT"]["value"], "${test-database.CA_CERT}")
+        self.assertEqual(envs["MITTAB_SOURCE_REVISION"]["value"], "${_self.COMMIT_HASH}")
+        key = envs["MITTAB_SIGNING_KEY"]
+        self.assertEqual(key["type"], "SECRET")
+        self.assertGreaterEqual(len(key["value"]), 43)  # >= 32 random bytes
+        self.assertNotEqual(key["value"], self.web_envs(other)["MITTAB_SIGNING_KEY"]["value"])
+        self.assertTrue(all(env["scope"] == "RUN_TIME" for env in envs.values()))
+        self.assertTrue(envs.keys().isdisjoint(self.envs_by_key(spec)))
+
+    def test_public_url_falls_back_to_app_url_without_custom_domain(self):
+        with patch.dict(os.environ, {"NU_TAB_DOMAIN": ""}):
+            spec = self.build_spec()
+        self.assertEqual(self.web_envs(spec)["MITTAB_PUBLIC_URL"]["value"], "${APP_URL}")
+        self.assertEqual(spec["domains"], [])
+
     def test_injects_board_and_aws_ses_secrets(self):
         tournament_env = {
             "BOARD_PASSWORD": "board-password",
@@ -116,7 +145,8 @@ class BuildAppSpecTest(unittest.TestCase):
                     "MITTAB_ASSISTANT_API_TOKEN": token,
                 },
             ):
-                self.assertNotIn("envs", self.build_spec()["services"][0])
+                web_envs = self.web_envs(self.build_spec())
+                self.assertFalse(any(key.startswith("MITTAB_ASSISTANT") for key in web_envs))
 
         with patch.dict(os.environ, {
             "MITTAB_ASSISTANT_ENABLED": "",
@@ -128,7 +158,7 @@ class BuildAppSpecTest(unittest.TestCase):
 
         web_envs = {env["key"]: env["value"] for env in spec["services"][0]["envs"]}
         self.assertEqual(web_envs["MITTAB_ASSISTANT_ENABLED"], "0")
-        self.assertNotIn("envs", fork["services"][0])
+        self.assertFalse(any(key.startswith("MITTAB_ASSISTANT") for key in self.web_envs(fork)))
 
     def test_app_creation_error_does_not_log_response_payload(self):
         response = Mock()
