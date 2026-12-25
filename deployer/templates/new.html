@@ -8,7 +8,7 @@
     {{ form.hidden_tag() }}
     <div class="form-group">
         {{ form.name.label }}
-        <p class="help-block">Your tournament's subdomain. Use letters, numbers and hyphens.</p>
+        <p class="help-block">Your tournament's subdomain: up to 19 lowercase letters, numbers and hyphens, starting with a letter. Names ending in -test are reserved.</p>
         {{ form.name(class='form-control') }}
         {% for error in form.name.errors %}<p class="text-danger">{{ error }}</p>{% endfor %}
     </div>
