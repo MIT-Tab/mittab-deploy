@@ -1,0 +1,20 @@
+<p>Hello,</p>
+
+<p>
+    We could not launch your tournament site. All five attempts failed, so it
+    will not start on its own. The MIT-Tab team has been told.
+</p>
+
+<p>
+    <strong>Tournament:</strong> {{ tournament.name }}<br>
+    <strong>Booking number:</strong> {{ tournament.id }}<br>
+    <strong>Booked until:</strong> {{ tournament.deletion_date.strftime("%m/%d/%Y") }}
+    {% if tournament.amount_paid_cents %}
+    <br><strong>Paid:</strong> ${{ "%.2f"|format(tournament.amount_paid_cents / 100) }}
+    {% endif %}
+</p>
+
+<p>
+    Please don't book or pay again while we look into it. If you need the site
+    soon or have a question, just reply to this email.
+</p>

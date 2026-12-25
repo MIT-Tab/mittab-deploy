@@ -354,6 +354,41 @@ def is_database_ready(db_id):
     return True
 
 
+def check_room(names, waiting=0):
+    """Raise unless each of these tournaments can get a server and a database."""
+    for name in names:
+        try:
+            get_app(f"mittab-{name}")
+        except NoAppError:
+            continue
+        raise ValueError(f"App mittab-{name} already exists")
+
+    databases = [db["name"] for db in __get("databases")["databases"]]
+    for name in names:
+        if f"mittab-db-{name}" in databases:
+            raise ValueError(f"DB mittab-db-{name} already exists")
+
+    limit = database_limit()
+    needed = len(databases) + waiting + len(names)
+    if limit is not None and needed > limit:
+        raise ValueError(f"{needed} database clusters needed, {limit} allowed")
+
+
+def database_limit():
+    """How many clusters the account may have. None if that cannot be read.
+
+    It needs a token with the limits:read scope. Bookings must work without it.
+    """
+    try:
+        limits = __get("account/resource_limits?resources=dbaas_cluster_count")
+        for item in limits["resource_limits"]:
+            if item["resource"] == "dbaas_cluster_count" and int(item["limit"]) > 0:
+                return int(item["limit"])
+    except Exception:
+        logger.warning("Could not read the database cluster limit, booking without it")
+    return None
+
+
 def __post(path, data):
     if not path.startswith("/"):
         path = f"/{path}"

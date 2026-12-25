@@ -25,6 +25,11 @@ essentially just an API call to Digital Ocean's App Platform API). You will need
 to create a DigitalOcean account with an API key. If you wish to test the subdomain
 set-up, you must also have the DNS of that domain managed by DigitalOcean ([instructions](https://docs.digitalocean.com/products/networking/dns/how-to/add-domains/)).
 
+Before it takes a payment, the deployer checks that DigitalOcean answers and that
+the server and database names are free. If the key has the `limits:read` scope, it
+also checks that the account may create the databases. Without that scope it skips
+this last check.
+
 ### Stripe
 
 Test mode stripe credentials are necessary to test the deployment flow.

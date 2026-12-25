@@ -52,7 +52,19 @@ def deploy_tournament(app_id, password):
     email.send_notification(app.name)
 
 
-@retry(stop=stop_after_attempt(5), wait=wait_fixed(300))
+def launch_failed(retry_state):
+    """The last attempt failed. Tell the operator and the organizer."""
+    app = retry_state.args[0]
+    db.session.rollback()
+    for send in (email.send_failure_notification, email.send_failure):
+        try:
+            send(app)
+        except Exception:
+            logger.error("Could not send an email about a failed launch", exc_info=True)
+    return retry_state.outcome.result()  # raises what the last attempt raised
+
+
+@retry(stop=stop_after_attempt(5), wait=wait_fixed(300), retry_error_callback=launch_failed)
 def deploy_app(app, password):
     if app.database_mode == 'shared':
         return deploy_shared_app(app, password)

@@ -39,3 +39,16 @@ def send_notification(tournament_name):
     html = '<p>Tournament: {}</p>'.format(tournament_name)
     subject = 'A tournament has been created'
     return __send_email(subject, __email, txt, html)
+
+
+def send_failure(tournament):
+    txt = render_template('mail/failure.txt', tournament=tournament)
+    html = render_template('mail/failure.html', tournament=tournament)
+    subject = 'Your MIT-Tab tournament could not be launched'
+    return __send_email(subject, tournament.email, txt, html)
+
+
+def send_failure_notification(tournament):
+    txt = render_template('mail/failure_notification.txt', tournament=tournament)
+    subject = 'A tournament could not be launched: {}'.format(tournament.name)
+    return __send_email(subject, __email, txt, None)
