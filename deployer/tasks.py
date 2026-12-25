@@ -9,7 +9,15 @@ from tenacity import retry, stop_after_attempt, wait_fixed
 
 from deployer.extensions import db, celery
 from deployer.clients import email, digital_ocean
-from deployer.models import App
+from deployer.models import App, AppBusyError
+
+# Every step of a launch renews the lease, so it has to outlast the longest step
+# and not the whole run. That is the wait for the server, 30 minutes by its own
+# limit. A run of five attempts can take five hours, and a lease that long would
+# block a relaunch for as long after a worker died.
+LAUNCH_LEASE_MINUTES = 60
+# The site was launched before, so another delivery of its task is a repeat.
+LAUNCHED = ('Deployed', 'Deleted', 'Error while deleting')
 
 logger = logging.getLogger(__name__)
 handler = logging.StreamHandler(sys.stdout)
@@ -45,8 +53,11 @@ def deploy_tournament(app_id, password):
     if app.database_mode == 'shared' and (not app.active or app.status == 'Deployed'):
         return
 
-    completed = deploy_app(app, password)
-    if app.database_mode == 'shared' and completed is False:
+    try:
+        completed = deploy_app(app, password)
+    finally:
+        app.release()
+    if completed is False:
         return
     email.send_confirmation(app, password)
     email.send_notification(app.name)
@@ -56,26 +67,81 @@ def deploy_tournament(app_id, password):
 def deploy_app(app, password):
     if app.database_mode == 'shared':
         return deploy_shared_app(app, password)
+    # The first attempt takes the lease. It stays with this run until the end, so
+    # a repeated delivery cannot step in between two attempts either.
+    if not app.hold(LAUNCH_LEASE_MINUTES, App.status.notin_(LAUNCHED)):
+        return False
+
+    created_database = created_server = False
     try:
-        app.active = True
-        app.temporary_url = None
-        app.set_status('Creating database')
-        db = digital_ocean.create_database(app.name)
+        next_step(app, 'Creating database', active=True, temporary_url=None)
+        server, database = unfinished_launch(app)
+        if server is None:
+            if database is None:
+                # Nothing had this name, so all that has it from here on is ours,
+                # even if the answer to one of our requests gets lost.
+                created_database = True
+                database = digital_ocean.create_database(app.name)
+            digital_ocean.prepare_database(database)
 
-        time.sleep(5 * 60)
+            time.sleep(5 * 60)
 
-        app.set_status('Creating server')
-        result = digital_ocean.create_app(app.name, password, db, app.repo_slug, app.branch)
+            next_step(app, 'Creating server')
+            server = digital_ocean.create_app(
+                app.name, password, database, app.repo_slug, app.branch)['app']
+            created_server = True
 
-        app.set_status('Waiting for server to deploy')
-        app.temporary_url = digital_ocean.wait_for_app(result['app']['id'])
+        next_step(app, 'Waiting for server to deploy')
+        temporary_url = digital_ocean.wait_for_app(server['id'])
 
-        app.set_status('Deployed')
+        next_step(app, 'Deployed', temporary_url=temporary_url)
     except Exception as e:
         logger.error(f"Error deploying {app.name}: {e}", exc_info=True)
+        if not app.hold(LAUNCH_LEASE_MINUTES):
+            return False
         app.set_status('An error occurred. Retrying up to 5 times')
-        app.deactivate()
+        # Remove only what this attempt created. The next one picks up the rest.
+        if created_database:
+            digital_ocean.delete_app(f"mittab-{app.name}")
+            app.active = False
+            db.session.commit()
+        elif created_server:
+            digital_ocean.api_delete(f"apps/{server['id']}")
         raise e
+
+
+def next_step(app, status, **fields):
+    """Record a step and renew the lease, or stop a run that has lost its lease."""
+    if not app.hold(LAUNCH_LEASE_MINUTES):
+        raise AppBusyError(f"Another run is launching {app.name}")
+    for name, value in fields.items():
+        setattr(app, name, value)
+    app.set_status(status)
+
+
+def unfinished_launch(app):
+    """Return the server and database an earlier attempt for this booking left.
+
+    A worker can die, or a cleanup fail, between creating and finishing them.
+    Anything older than the booking, or under a name that another active booking
+    has too, belongs to somebody else: fail without touching it.
+    """
+    try:
+        server = digital_ocean.get_app(f"mittab-{app.name}")
+    except digital_ocean.NoAppError:
+        server = None
+    database = digital_ocean.find_database(app.name)
+    others = App.query.filter(
+        App.name == app.name, App.id != app.id, App.active.is_(True)).count()
+    booked = app.created_at.strftime('%Y-%m-%dT%H:%M:%S')
+    if others or any(item and item['created_at'] < booked for item in (server, database)):
+        # Inactive, or the daily cleanup would delete the other site by its name.
+        app.active = False
+        db.session.commit()
+        raise SetupFailedError(f"{app.name} is in use by another tournament")
+    if server and not database:
+        raise SetupFailedError(f"The server of {app.name} has lost its database")
+    return server, database
 
 
 def deploy_shared_app(app, password):
@@ -128,6 +194,8 @@ def delete_apps():
                 app.deactivate()
                 app.set_status('Deleted')
                 logger.info("Successfully deleted {}".format(app.name))
+            except AppBusyError:
+                logger.info("Not deleting {}, it is being launched".format(app.name))
             except Exception as e:
                 logger.error("Error deleting {}".format(app.name), exc_info=True)
                 app.set_status('Error while deleting')

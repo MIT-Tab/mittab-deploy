@@ -159,6 +159,12 @@ Redeploy an existing tournament without charging Stripe again:
 uv run --env-file .env flask redeploy-tournament <app-id>
 ```
 
+This launches a tournament again after a failed launch or after it was deleted.
+It refuses while a launch may still be running, which is up to an hour after a
+worker died. With dedicated hosting it also refuses while the tournament still has
+a server or database on DigitalOcean. Delete those first with the commands below if
+you want to replace them. That deletes the tournament's data too.
+
 Delete a DigitalOcean database by exact name:
 
 ```bash

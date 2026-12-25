@@ -25,6 +25,7 @@ from deployer import create_app
 from deployer.extensions import db, mail
 from deployer.models import App
 from deployer.clients import email
+from deployer.clients.digital_ocean import NoAppError
 from deployer.tasks import deploy_tournament
 
 
@@ -102,7 +103,10 @@ class TournamentDeploymentTest(AppTestCase):
             self.assertEqual(password, "tab-password")
 
         with patch("deployer.tasks.time.sleep"), \
+                patch("deployer.tasks.digital_ocean.get_app", side_effect=NoAppError), \
+                patch("deployer.tasks.digital_ocean.find_database", return_value=None), \
                 patch("deployer.tasks.digital_ocean.create_database"), \
+                patch("deployer.tasks.digital_ocean.prepare_database"), \
                 patch("deployer.tasks.digital_ocean.create_app", return_value={
                     "app": {"id": "do-app-id"},
                 }), \
