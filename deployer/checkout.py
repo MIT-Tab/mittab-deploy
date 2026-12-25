@@ -9,7 +9,7 @@ from itsdangerous import URLSafeTimedSerializer, BadSignature
 from sqlalchemy.exc import IntegrityError
 
 from deployer import pricing
-from deployer.clients import shared_mysql, stripe
+from deployer.clients import digital_ocean, shared_mysql, stripe
 from deployer.config import REPO_OPTIONS
 from deployer.extensions import db
 from deployer.forms import TournamentForm
@@ -102,21 +102,34 @@ def new_tournament():
         flash(str(exc), "danger")
         return render_page(form)
     with ExitStack() as admission:
-        if shared_mysql.enabled():
-            try:
+        try:
+            if shared_mysql.enabled():
                 admission.enter_context(
                     shared_mysql.booking_capacity(2 if form.add_test.data else 1)
                 )
-            except Exception:
-                current_app.logger.exception(
-                    "Shared hosting capacity check failed before payment"
-                )
-                flash(
-                    "Hosting is temporarily unavailable. Please try again later; no payment was taken.",
-                    "danger",
-                )
-                return render_page(form)
+            else:
+                check_dedicated_room(form)
+        except Exception:
+            current_app.logger.exception("Hosting check failed before payment")
+            flash(
+                "Hosting is temporarily unavailable. Please try again later; no payment was taken.",
+                "danger",
+            )
+            return render_page(form)
         return complete_booking(form, payload, result)
+
+
+def check_dedicated_room(form):
+    names = [form.name.data.lower()]
+    if form.add_test.data:
+        names.append(names[0] + "-test")
+    # Paid bookings that wait for their launch have no database yet.
+    waiting = App.query.filter(
+        App.active.is_(True),
+        App.status == "Initializing",
+        App.database_mode.is_distinct_from("shared"),
+    ).count()
+    digital_ocean.check_room(names, waiting)
 
 
 def complete_booking(form, payload, result):

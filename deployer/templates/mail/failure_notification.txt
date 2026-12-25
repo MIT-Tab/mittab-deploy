@@ -1,0 +1,13 @@
+All five attempts to launch a tournament failed. The organizer gets an email that says you have been told.
+
+Tournament: {{ tournament.name }}
+Booking number: {{ tournament.id }}
+Booked until: {{ tournament.deletion_date.strftime("%m/%d/%Y") }}
+{% if tournament.amount_paid_cents %}Paid: ${{ "%.2f"|format(tournament.amount_paid_cents / 100) }}
+{% endif %}Organizer: {{ tournament.email }}
+Hosting: {{ tournament.database_mode or "dedicated" }}
+
+The error is in the log of the launch worker. Once it is fixed, launch the tournament again without
+another charge:
+
+flask redeploy-tournament {{ tournament.id }}
