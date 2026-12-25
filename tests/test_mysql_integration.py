@@ -3,10 +3,12 @@
 TEST_MYSQL_PORT must be explicit. No DigitalOcean/Stripe/production connections.
 """
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 import os
 from pathlib import Path
+import threading
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -366,6 +368,33 @@ class MysqlIntegrationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "capacity"):
             with shared_mysql.booking_capacity(2):
                 self.fail("Insufficient slots must be rejected before payment")
+
+    def test_only_one_of_two_workers_gets_the_launch_lease(self):
+        from deployer.models import App
+
+        booking = App(
+            "race",
+            "MIT-Tab/mit-tab",
+            "master",
+            datetime.utcnow().date() + timedelta(days=5),
+            "tab@example.com",
+        )
+        db.session.add(booking)
+        db.session.commit()
+        booking_id, together = booking.id, threading.Barrier(2)
+
+        def work(_worker):
+            with self.flask_app.app_context():
+                app = db.session.get(App, booking_id)
+                together.wait(10)
+                got_it = app.hold(60)
+                together.wait(10)
+                app.release()
+                return got_it
+
+        with ThreadPoolExecutor(2) as pool:
+            for _ in range(20):
+                self.assertEqual(sorted(pool.map(work, range(2))), [False, True])
 
     def test_upgrade_and_downgrade_preserve_existing_temporary_url(self):
         downgrade(directory=MIGRATIONS, revision="9d9b7d75c34a")

@@ -5,6 +5,10 @@ from deployer.extensions import db
 from deployer.clients.digital_ocean import *
 
 
+class AppBusyError(RuntimeError):
+    """Another launch or cleanup of the same booking is running."""
+
+
 class App(db.Model):
     __tablename__ = 'apps'
 
@@ -32,6 +36,8 @@ class App(db.Model):
     stripe_charge_id = db.Column(db.String(64), nullable=True)
     parent_id = db.Column(db.Integer, db.ForeignKey('apps.id'), nullable=True)
     provisioning_until = db.Column(db.DateTime, nullable=True)
+    # The lease this process wrote, which tells its own lease from another one's.
+    _lease = None
 
     def __init__(self, name, repo_slug, branch, deletion_date, email):
         self.name = name.lower()
@@ -64,31 +70,48 @@ class App(db.Model):
         db.session.add(self)
         return db.session.commit()
 
-    def deactivate(self):
-        if self.database_mode == 'shared':
-            from deployer.clients import shared_mysql
-            # Use the same lease as provisioning, so daily cleanup cannot drop
-            # the database while a worker is still migrating/starting the app.
-            now = datetime.utcnow()
-            acquired = App.query.filter(
-                App.id == self.id,
-                db.or_(App.provisioning_until.is_(None), App.provisioning_until < now),
-            ).update({'provisioning_until': now + timedelta(minutes=20)}, synchronize_session=False)
-            db.session.commit()
-            if not acquired:
-                raise RuntimeError('Tournament provisioning/cleanup is already in progress')
-            try:
-                shared_mysql.delete_tournament(self)
-                self.active = False
-                db.session.commit()
-            finally:
-                self.provisioning_until = None
-                db.session.add(self)
-                db.session.commit()
-            return
-        else:
-            delete_app(self.name)
-        self.active = False
+    def hold(self, minutes, *conditions):
+        """Take the lease on this booking, or renew the one this process has.
 
-        db.session.add(self)
-        return db.session.commit()
+        A single UPDATE decides, so only one of two workers can get it. Returns
+        False if another one has it or a condition no longer applies.
+        """
+        db.session.rollback()  # a failed commit would block every later query
+        now = datetime.utcnow().replace(microsecond=0)  # as MySQL stores it
+        until = now + timedelta(minutes=minutes)
+        held = App.query.filter(
+            App.id == self.id,
+            db.or_(App.provisioning_until.is_(None), App.provisioning_until < now,
+                   App.provisioning_until == self._lease),
+            *conditions,
+        ).update({'provisioning_until': until}, synchronize_session=False)
+        db.session.commit()
+        if held:
+            self._lease = until
+        return bool(held)
+
+    def release(self):
+        """Give up our own lease. Leaves another one's alone."""
+        if self._lease is None:
+            return
+        db.session.rollback()
+        App.query.filter_by(id=self.id, provisioning_until=self._lease).update(
+            {'provisioning_until': None}, synchronize_session=False)
+        db.session.commit()
+        self._lease = None
+
+    def deactivate(self):
+        # Use the same lease as provisioning, so daily cleanup cannot drop
+        # the database while a worker is still migrating/starting the app.
+        if not self.hold(20):
+            raise AppBusyError('Tournament provisioning/cleanup is already in progress')
+        try:
+            if self.database_mode == 'shared':
+                from deployer.clients import shared_mysql
+                shared_mysql.delete_tournament(self)
+            else:
+                delete_app(self.name)
+            self.active = False
+            db.session.commit()
+        finally:
+            self.release()

@@ -293,8 +293,16 @@ def delete_app(app_name):
 # Databases
 ############################
 
-def create_database(name, timeout=600):
-    data = __post("databases",
+def find_database(name):
+    for db in __get("databases")["databases"]:
+        if db["name"] == f"mittab-db-{name}":
+            return db
+    return None
+
+
+def create_database(name):
+    """Request a cluster. It is not usable before prepare_database returns."""
+    return __post("databases",
             {
                 "name": f"mittab-db-{name}",
                 "engine": "mysql",
@@ -305,6 +313,7 @@ def create_database(name, timeout=600):
             })["database"]
 
 
+def prepare_database(data, timeout=600):
     seconds_elapsed = 0
     while seconds_elapsed < timeout:
         if is_database_ready(data["id"]):
