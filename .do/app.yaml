@@ -70,17 +70,6 @@ envs:
     scope: RUN_AND_BUILD_TIME
     type: SECRET
     value: EV[1:31cq4zZifZ6zA66WJWtx+woxyBO7L47d:XQvsJ4N2zJ7P0AKXGjXBs2y9AYEnY94ehzzEFpAcmUcsbnxIKiH/+PU7FLY7dPes3PGikcCj3V2c1N6iBwm174AhINyPYGmOi5lo]
-  - key: GOOGLE_CLIENT_ID
-    scope: RUN_AND_BUILD_TIME
-    type: SECRET
-    value: EV[1:F7y+QRpzFfGI0K/XfPmOC1HUJOziL7Kc:AdHOQ5aYSEYwUVby4dKm8NwD3FCJF/cgi4vSa3WTSaR63jdcmr5qNsvHGv3Qpd/wRk89apKiSEgkySQi8KaRAcba8OGFelZ14Anf/bsiXnatILSgdGIY]
-  - key: GOOGLE_CLIENT_SECRET
-    scope: RUN_AND_BUILD_TIME
-    type: SECRET
-    value: EV[1:KxsM6f6GENJZ4omNGy6oBqIQxSnoHH6X:i1TKIBMgsdJ3CCiJVFq59CQXLOn8r6/5VRDd4Gd0+e9k+VBHbdnS7g==]
-  - key: OAUTHLIB_INSECURE_TRANSPORT
-    scope: RUN_AND_BUILD_TIME
-    value: "1"
   - key: PYTHONPATH
     scope: RUN_AND_BUILD_TIME
     value: /usr/src/app

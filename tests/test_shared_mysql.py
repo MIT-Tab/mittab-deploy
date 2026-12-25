@@ -45,15 +45,17 @@ class OwnershipTest(TestCase):
             },
         }
 
+    @patch("deployer.clients.shared_mysql.untrust_app")
     @patch("deployer.clients.shared_mysql.cloud.api_delete")
     @patch("deployer.clients.shared_mysql.get_cluster")
     @patch("deployer.clients.shared_mysql.cloud.get_app")
     def test_cleanup_deletes_only_owned_app_schema_and_user(
-        self, get_app, cluster, delete
+        self, get_app, cluster, delete, untrust
     ):
         get_app.return_value = self.resource()
         cluster.return_value = self.cluster
         shared_mysql.delete_tournament(self.app)
+        untrust.assert_called_once_with(self.app)
         paths = [c.args[0] for c in delete.call_args_list]
         self.assertEqual(
             paths,
@@ -115,6 +117,37 @@ class OwnershipTest(TestCase):
         with self.assertRaises(ValueError):
             shared_mysql.trust_app(self.app, self.resource())
         put.assert_not_called()
+
+    @patch("deployer.clients.shared_mysql.cloud.api_put")
+    @patch("deployer.clients.shared_mysql.cloud.api_get")
+    @patch("deployer.clients.shared_mysql.admin_connection")
+    @patch("deployer.clients.shared_mysql.get_cluster")
+    def test_untrust_removes_only_the_deleted_app_and_keeps_the_rest(
+        self, get_cluster, connect, get, put
+    ):
+        self.app.cloud_app_id = "afe5419c-48be-4d09-b5dd-2f62b627cdb2"
+        get_cluster.return_value = self.cluster
+        cursor = connect.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
+        cursor.fetchone.return_value = (1,)
+        deployer_rule = {"type": "app", "value": "deployer-app"}
+        source = {"type": "app", "value": self.app.cloud_app_id}
+        path = "databases/" + CLUSTER + "/firewall"
+
+        get.return_value = {"rules": [deployer_rule, source]}
+        shared_mysql.untrust_app(self.app)
+        put.assert_called_once_with(path, {"rules": [deployer_rule]})
+
+        put.reset_mock()
+        get.return_value = {"rules": [deployer_rule]}
+        shared_mysql.untrust_app(self.app)
+        get.return_value = {"rules": [source]}
+        shared_mysql.untrust_app(self.app)
+        put.assert_not_called()
+
+        connect.reset_mock()
+        self.app.cloud_app_id = None
+        shared_mysql.untrust_app(self.app)
+        connect.assert_not_called()
 
     def test_grant_audit_rejects_global_privileges_roles_and_other_schemas(self):
         valid = [

@@ -149,7 +149,6 @@ def __build_app_spec(name, tab_password, database, repo_slug, branch):
             env_var("AWS_DEFAULT_REGION", "nyc3"),
             env_var("SENTRY_DSN", os.environ.get("MITTAB_SENTRY_DSN", ""), True),
             env_var("TOURNAMENT_NAME", name),
-            env_var("DISCORD_BOT_TOKEN", os.environ.get("DISCORD_BOT_TOKEN", ""), True),
             env_var("MITTAB_ENV", "test-deployment" if name.endswith("-test") else "production"),
         ],
         "databases": [{
@@ -163,12 +162,19 @@ def __build_app_spec(name, tab_password, database, repo_slug, branch):
         "domains": []
     }
 
+    # Only the Discord source branch uses the bot token.
+    discord_token = os.environ.get("DISCORD_BOT_TOKEN")
+    if branch == "discord" and discord_token:
+        base_config["envs"].append(env_var("DISCORD_BOT_TOKEN", discord_token, True))
+
+    # Send the assistant token only to tournaments that have it switched on.
     assistant_account = os.environ.get("MITTAB_ASSISTANT_ACCOUNT_ID")
     assistant_token = os.environ.get("MITTAB_ASSISTANT_API_TOKEN")
-    if repo_slug.lower() == "mit-tab/mit-tab" and assistant_account and assistant_token:
-        assistant_enabled = os.environ.get("MITTAB_ASSISTANT_ENABLED") == "1"
+    assistant_enabled = os.environ.get("MITTAB_ASSISTANT_ENABLED") == "1"
+    if (repo_slug.lower() == "mit-tab/mit-tab" and assistant_enabled
+            and assistant_account and assistant_token):
         base_config["services"][0]["envs"] = [
-            env_var("MITTAB_ASSISTANT_ENABLED", "1" if assistant_enabled else "0", scope="RUN_TIME"),
+            env_var("MITTAB_ASSISTANT_ENABLED", "1", scope="RUN_TIME"),
             env_var("MITTAB_ASSISTANT_ACCOUNT_ID", assistant_account, scope="RUN_TIME"),
             env_var("MITTAB_ASSISTANT_API_TOKEN", assistant_token, True, scope="RUN_TIME"),
             env_var("MITTAB_SOURCE_REVISION", "${_self.COMMIT_HASH}", scope="RUN_TIME"),

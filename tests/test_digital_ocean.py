@@ -24,7 +24,7 @@ with patch.dict(os.environ, REQUIRED_ENV):
 
 
 class BuildAppSpecTest(unittest.TestCase):
-    def build_spec(self, repo_slug="MIT-Tab/mit-tab"):
+    def build_spec(self, repo_slug="MIT-Tab/mit-tab", branch="master"):
         return getattr(digital_ocean, "__build_app_spec")(
             "test-tournament",
             "tab-password",
@@ -33,7 +33,7 @@ class BuildAppSpecTest(unittest.TestCase):
                 "connection": {"database": "defaultdb", "user": "doadmin"},
             },
             repo_slug,
-            "master",
+            branch,
         )
 
     def envs_by_key(self, spec):
@@ -119,16 +119,29 @@ class BuildAppSpecTest(unittest.TestCase):
                 self.assertNotIn("envs", self.build_spec()["services"][0])
 
         with patch.dict(os.environ, {
-            "MITTAB_ASSISTANT_ENABLED": "",
+            "MITTAB_ASSISTANT_ENABLED": "1",
             "MITTAB_ASSISTANT_ACCOUNT_ID": "a" * 32,
             "MITTAB_ASSISTANT_API_TOKEN": "workers-ai-token",
         }):
-            spec = self.build_spec()
             fork = self.build_spec(repo_slug="example/mit-tab")
-
-        web_envs = {env["key"]: env["value"] for env in spec["services"][0]["envs"]}
-        self.assertEqual(web_envs["MITTAB_ASSISTANT_ENABLED"], "0")
         self.assertNotIn("envs", fork["services"][0])
+
+    def test_disabled_assistant_receives_no_assistant_credentials(self):
+        for enabled in ("", "0"):
+            with self.subTest(enabled=enabled), patch.dict(os.environ, {
+                "MITTAB_ASSISTANT_ENABLED": enabled,
+                "MITTAB_ASSISTANT_ACCOUNT_ID": "a" * 32,
+                "MITTAB_ASSISTANT_API_TOKEN": "workers-ai-token",
+            }):
+                self.assertNotIn("envs", self.build_spec()["services"][0])
+
+    def test_discord_token_only_reaches_the_discord_branch(self):
+        with patch.dict(os.environ, {"DISCORD_BOT_TOKEN": "bot-token"}):
+            master = self.envs_by_key(self.build_spec())
+            discord = self.envs_by_key(self.build_spec(branch="discord"))
+        self.assertNotIn("DISCORD_BOT_TOKEN", master)
+        self.assertEqual(discord["DISCORD_BOT_TOKEN"]["value"], "bot-token")
+        self.assertEqual(discord["DISCORD_BOT_TOKEN"]["type"], "SECRET")
 
     def test_app_creation_error_does_not_log_response_payload(self):
         response = Mock()
