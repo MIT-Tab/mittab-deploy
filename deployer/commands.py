@@ -61,8 +61,13 @@ def redeploy_tournament(app_id, password):
     show_default=True,
     help="DigitalOcean resource type to delete by name.",
 )
+@click.option(
+    "--delete-database",
+    is_flag=True,
+    help="Required with --type app: also deletes the app's own mittab-db-<name> cluster.",
+)
 @with_appcontext
-def delete_digitalocean_resource(name, resource_type):
+def delete_digitalocean_resource(name, resource_type, delete_database):
     if resource_type == "database":
         try:
             digital_ocean.delete_database(name)
@@ -71,13 +76,27 @@ def delete_digitalocean_resource(name, resource_type):
         click.echo(f"Deleted DigitalOcean database {name}.")
         return
 
+    bare_name = name[len("mittab-"):] if name.startswith("mittab-") else name
+    if not delete_database:
+        raise click.ClickException(
+            "Deleting an app also deletes its database cluster "
+            f"mittab-db-{bare_name} and all tournament data. "
+            "Re-run with --delete-database to confirm."
+        )
+
     try:
         digital_ocean.get_app(name)
     except ValueError as exc:
         raise click.ClickException(str(exc))
 
-    digital_ocean.delete_app(name)
-    click.echo(f"Deleted DigitalOcean app {name}.")
+    try:
+        digital_ocean.delete_app(name)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(
+        f"Deleted DigitalOcean app {name} and its database "
+        f"mittab-db-{bare_name}."
+    )
 
 
 def register_commands(app):

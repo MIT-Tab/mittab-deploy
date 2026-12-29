@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 
-from flask import Blueprint, jsonify, render_template, redirect, request, flash
+from flask import Blueprint, abort, jsonify, render_template, redirect, request, flash
 
 from deployer.config import REPO_OPTIONS
 from deployer.extensions import db
@@ -43,10 +43,10 @@ def new_tournament():
     return create_tournament()
 
 
-@bp.route('/tournaments/<tournament_id>/extend', methods=['POST', 'GET'])
+@bp.route('/tournaments/<int:tournament_id>/extend', methods=['POST', 'GET'])
 def extend_tournament(tournament_id):
     app = App.query.get(tournament_id)
-    if app is None: return 404
+    if app is None: abort(404)
     elif not app.active: return ("Cannot extend an inactive tournament!", 422)
     elif app.is_test: return ("Cannot extend a test tournament!", 422)
 
