@@ -1,5 +1,6 @@
 import os
 import logging
+import secrets
 import sys
 from time import time, sleep
 from urllib.parse import urlsplit
@@ -163,16 +164,36 @@ def __build_app_spec(name, tab_password, database, repo_slug, branch):
         "domains": []
     }
 
+    # Runtime settings the Rust server asks deployment services to provide
+    # (mit-tab rust/README.md, "Configuration" and "Cutover and rollback").
+    domain = os.environ.get("NU_TAB_DOMAIN")
+    web = base_config["services"][0]
+    web["health_check"] = {"http_path": "/healthz"}
+    web["envs"] = [
+        # Canonical link origin for emails, instead of whatever Host was used.
+        env_var(
+            "MITTAB_PUBLIC_URL",
+            f"https://{name}.{domain}" if domain else "${APP_URL}",
+            scope="RUN_TIME",
+        ),
+        # Generated once per app and kept in its spec (DigitalOcean stores it
+        # encrypted), so redeploys of the same app keep open registration edits.
+        env_var("MITTAB_SIGNING_KEY", secrets.token_urlsafe(48), True, scope="RUN_TIME"),
+        # Trust the managed cluster's CA rather than the chain seen at boot.
+        env_var("MYSQL_CA_CERT", "${%s.CA_CERT}" % database["name"], scope="RUN_TIME"),
+        # Also the Sentry release fallback for every tournament.
+        env_var("MITTAB_SOURCE_REVISION", "${_self.COMMIT_HASH}", scope="RUN_TIME"),
+    ]
+
     assistant_account = os.environ.get("MITTAB_ASSISTANT_ACCOUNT_ID")
     assistant_token = os.environ.get("MITTAB_ASSISTANT_API_TOKEN")
     if repo_slug.lower() == "mit-tab/mit-tab" and assistant_account and assistant_token:
         assistant_enabled = os.environ.get("MITTAB_ASSISTANT_ENABLED") == "1"
-        base_config["services"][0]["envs"] = [
+        web["envs"].extend([
             env_var("MITTAB_ASSISTANT_ENABLED", "1" if assistant_enabled else "0", scope="RUN_TIME"),
             env_var("MITTAB_ASSISTANT_ACCOUNT_ID", assistant_account, scope="RUN_TIME"),
             env_var("MITTAB_ASSISTANT_API_TOKEN", assistant_token, True, scope="RUN_TIME"),
-            env_var("MITTAB_SOURCE_REVISION", "${_self.COMMIT_HASH}", scope="RUN_TIME"),
-        ]
+        ])
 
     board_password = os.environ.get("BOARD_PASSWORD")
     if board_password:
@@ -219,12 +240,12 @@ def __build_app_spec(name, tab_password, database, repo_slug, branch):
         if value:
             base_config["envs"].append(env_var(key, value))
 
-    if os.environ.get("NU_TAB_DOMAIN"):
+    if domain:
         base_config["domains"].append(
             {
-                "domain": f"{name}.{os.environ['NU_TAB_DOMAIN']}",
+                "domain": f"{name}.{domain}",
                 "type": "PRIMARY",
-                "zone": os.environ["NU_TAB_DOMAIN"],
+                "zone": domain,
                 "wildcard": False,
             }
         )
