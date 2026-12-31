@@ -165,10 +165,11 @@ Delete a DigitalOcean database by exact name:
 uv run --env-file .env flask delete-digitalocean-resource <database-name>
 ```
 
-Delete a DigitalOcean app by name:
+Delete a DigitalOcean app by name, together with its own `mittab-db-<name>`
+database cluster and all of that tournament's data (the flag is required):
 
 ```bash
-uv run --env-file .env flask delete-digitalocean-resource --type app <app-name>
+uv run --env-file .env flask delete-digitalocean-resource --type app --delete-database <app-name>
 ```
 
 ## Shared MySQL (opt-in)

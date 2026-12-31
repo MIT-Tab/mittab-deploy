@@ -134,7 +134,13 @@ def delete_apps():
         elif (app.deletion_date - current_date).days <= 3 and \
                 not app.warning_email_sent:
             logger.info("Sending warning email to {}".format(app.name))
-            email.send_warning(app)
+            try:
+                email.send_warning(app)
+            except Exception:
+                # One bad address or SMTP hiccup must not stop the rest of the
+                # day's warnings and deletions; it is retried tomorrow.
+                logger.error("Error sending warning email to {}".format(app.name), exc_info=True)
+                continue
             app.warning_email_sent = True
             db.session.add(app)
             db.session.commit()
