@@ -9,6 +9,7 @@ from wtforms.validators import DataRequired, EqualTo, Email, ValidationError, Le
 
 from deployer.models import App
 from deployer.config import REPO_OPTIONS
+from deployer.naming import MAX_LENGTH, tournament_name_error
 
 ####################
 # Custom validations
@@ -16,9 +17,9 @@ from deployer.config import REPO_OPTIONS
 
 
 def validate_name(form, field):
-    pattern = re.compile('^[\w\d\-]+$')
-    if not pattern.match(field.data):
-        raise ValidationError('Name contains invalid characters')
+    error = tournament_name_error(field.data)
+    if error:
+        raise ValidationError(error)
 
 def validate_password(form, field):
     pattern = re.compile('[a-zA-Z0-9]+$')
@@ -51,7 +52,7 @@ class TournamentForm(FlaskForm):
     )
     name = StringField(
             'Tournament Name',
-            [DataRequired(), validate_name, validate_unique_name, Length(max=19)]
+            [DataRequired(), validate_name, validate_unique_name, Length(max=MAX_LENGTH)]
             )
     repo_options = SelectField(
             'MIT-Tab Version',

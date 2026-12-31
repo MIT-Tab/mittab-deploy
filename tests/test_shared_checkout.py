@@ -161,6 +161,21 @@ class SharedCheckoutTest(unittest.TestCase):
         self.assertEqual(charge.call_count, 1)
         self.assertEqual(queue.call_count, 2)
 
+    @patch("deployer.checkout.deploy_tournament.delay")
+    @patch("deployer.checkout.stripe.charge")
+    @patch("deployer.checkout.shared_mysql.booking_capacity")
+    def test_undeployable_or_reserved_names_never_charge(self, _capacity, charge, queue):
+        for name in ["my_tourney", "-open-", "open-", "tourn\u00e9", "foo\n", "9open",
+                     "open-test", "a" * 20]:
+            with self.subTest(name=name):
+                data = self.booking(add_test=False)
+                data["name"] = name
+                response = self.client.post("/tournaments/new", data=data)
+                self.assertEqual(response.status_code, 200)
+        charge.assert_not_called()
+        queue.assert_not_called()
+        self.assertEqual(App.query.count(), 0)
+
     @patch("deployer.checkout.stripe.charge")
     def test_tampered_dates_never_charge(self, charge):
         data = self.booking()
