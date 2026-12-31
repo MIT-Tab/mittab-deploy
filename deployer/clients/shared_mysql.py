@@ -274,17 +274,13 @@ def matches_app(resource, app, cluster=None):
     )
 
 
-def trust_app(app, resource):
-    """Allow the owned App Platform instance to use the tournament pool."""
-    cluster = get_cluster(app.shared_cluster_id)
-    if resource["id"] != app.cloud_app_id or not matches_app(resource, app, cluster):
-        raise ValueError("Refusing to trust an app owned by another deployment")
+def _update_firewall(cluster, change):
+    """Apply change(rules) -> new rules or None under the shared firewall lock."""
     path = "databases/" + cluster["id"] + "/firewall"
-    source = {"type": "app", "value": str(uuid.UUID(app.cloud_app_id))}
     with admin_connection(cluster) as client:
         with client.cursor() as cursor:
             # DigitalOcean replaces the entire list on PUT. Serialize concurrent
-            # worker updates so adding one app cannot remove a newer source.
+            # worker updates so one change cannot remove a newer source.
             cursor.execute("SELECT GET_LOCK('nutab_shared_firewall', 10)")
             if cursor.fetchone()[0] != 1:
                 raise RuntimeError("Shared database firewall is busy; retry later")
@@ -293,13 +289,41 @@ def trust_app(app, resource):
                     {"type": rule["type"], "value": rule["value"]}
                     for rule in cloud.api_get(path)["rules"] or []
                 ]
-                if not rules:
-                    raise ValueError("Configure the deployer as a database trusted source first")
-                if source not in rules:
-                    cloud.api_put(path, {"rules": rules + [source]})
+                updated = change(rules)
+                if updated is not None:
+                    cloud.api_put(path, {"rules": updated})
             finally:
                 cursor.execute("SELECT RELEASE_LOCK('nutab_shared_firewall')")
                 cursor.fetchone()
+
+
+def trust_app(app, resource):
+    """Allow the owned App Platform instance to use the tournament pool."""
+    cluster = get_cluster(app.shared_cluster_id)
+    if resource["id"] != app.cloud_app_id or not matches_app(resource, app, cluster):
+        raise ValueError("Refusing to trust an app owned by another deployment")
+    source = {"type": "app", "value": str(uuid.UUID(app.cloud_app_id))}
+
+    def add(rules):
+        if not rules:
+            raise ValueError("Configure the deployer as a database trusted source first")
+        return None if source in rules else rules + [source]
+
+    _update_firewall(cluster, add)
+
+
+def untrust_app(app):
+    """Remove a deleted tournament app's trusted-source rule from the pool."""
+    if not app.cloud_app_id:
+        return
+    source = {"type": "app", "value": str(uuid.UUID(app.cloud_app_id))}
+
+    def remove(rules):
+        remaining = [rule for rule in rules if rule != source]
+        # Never PUT an empty list: the deployer itself must stay trusted.
+        return remaining if remaining and len(remaining) != len(rules) else None
+
+    _update_firewall(get_cluster(app.shared_cluster_id), remove)
 
 
 def find_app(app):
@@ -325,3 +349,6 @@ def delete_tournament(app):
     path = "databases/" + identifier
     _optional_delete(path + "/dbs/" + name)
     _optional_delete(path + "/users/" + name)
+    # Last, so a firewall hiccup cannot leave the tenant's data behind; the
+    # next cleanup run retries it, and every step above is idempotent.
+    untrust_app(app)

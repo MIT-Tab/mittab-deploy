@@ -10,3 +10,4 @@ deployer/backups
 # Local PR evidence
 /.pr-screenshots/
 /docs/pr-images/
+*.egg-info/
